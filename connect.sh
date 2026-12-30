@@ -17,7 +17,14 @@ for C in ${*:-$(get '.shops | keys[]')}; do
     --from-literal=DB_USER=shop --from-literal=DB_PASSWORD="$(get .database.password)" \
     --dry-run=client -o yaml | kubectl --context $C apply -f - > /dev/null
 
-  # 2. tell Argo CD about this cluster
+  # 2. the controller that brings our pods to the one big door
+  helm --kube-context $C upgrade --install door aws-load-balancer-controller \
+    --repo https://aws.github.io/eks-charts --version 3.8.0 -n kube-system \
+    --set clusterName=$C,region=eu-north-1,vpcId=$(get .network),replicaCount=1 \
+    --set enableServiceMutatorWebhook=false,serviceAccount.name=door \
+    --set "serviceAccount.annotations.eks\.amazonaws\.com/role-arn=$(get ".shops[\"$C\"].role")" > /dev/null
+
+  # 3. tell Argo CD about this cluster
   [ $C = shop-1 ] && GROUP=first || GROUP=all
   kubectl --context control apply -f - > /dev/null <<EOF
 apiVersion: v1
@@ -29,8 +36,6 @@ metadata:
   annotations:
     registry: $(get .registry)
     door: $(get .door)
-    doorRole: $(get ".shops[\"$C\"].role")
-    network: $(get .network)
     watcher: $WATCHER
 stringData:
   name: $C
