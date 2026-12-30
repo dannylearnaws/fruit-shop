@@ -16,6 +16,6 @@ jobs:
           V=$(grep ^version gitops/first.yaml)
           sed -i "s/^version: .*/$V/" gitops/all.yaml
           git config user.name "Robot"
-          git config user.email "robot@users.noreply.github.com"
+          git config user.email "robot@fruit-shop.example"
           git diff --quiet || git commit -am "All clusters: $V"
           git push
