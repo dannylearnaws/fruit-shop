@@ -142,6 +142,9 @@ Resources:
               - Effect: Allow
                 Action: s3:GetObject
                 Resource: !Sub ${Store.Arn}/*
+              - Effect: Allow                   # it lends its own hat to the four smaller stacks
+                Action: iam:PassRole
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/fruit-builder
               - Effect: Allow                   # roles, but only for our servers
                 Action: iam:*
                 Resource:
