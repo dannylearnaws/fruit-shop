@@ -87,6 +87,7 @@ spec:
             - --web.enable-remote-write-receiver      # the clusters may send numbers
             - --storage.tsdb.path=/data
             - --storage.tsdb.retention.time=24h
+            - --query.lookback-delta=20s               # a cluster that is silent for 20 seconds is down
           ports:
             - { name: http, containerPort: 9090 }
           volumeMounts:
