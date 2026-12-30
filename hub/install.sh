@@ -19,11 +19,7 @@ helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-hel
   --version 10.20.15 -n argocd --create-namespace -f argocd.yaml > /dev/null
 
 # 3. a door for each page, but only for your own address
-door() {
-  kubectl -n $1 patch service $2 -p "{\"spec\":{\"type\":\"LoadBalancer\",\"loadBalancerSourceRanges\":[\"${ME//,/\",\"}\"]}}"
-}
-door watch grafana
-door argocd argocd-server
+sed "s#WHO-MAY-LOOK#$ME#" doors.yaml | kubectl apply -f -
 
 # 4. the customers get the address of the shop
 SHOP=$(terraform -chdir=../infra output -raw shop)
@@ -32,3 +28,7 @@ kubectl -n watch create configmap customers-code --from-file customers/customers
 
 kubectl -n argocd rollout status deployment argocd-server --timeout 5m
 kubectl -n watch rollout status deployment grafana --timeout 5m
+
+echo "Argo CD: http://$(kubectl -n argocd get service captain -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
+echo "Grafana: http://$(kubectl -n watch get service eyes -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
+echo "Shop:    $SHOP"
