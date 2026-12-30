@@ -14,7 +14,8 @@ public class ProductsController {
             new Product(3, "Bananas", "🍌", 200),
             new Product(4, "Cherries", "🍒", 600),
             new Product(5, "Kiwis", "🥝", 350),
-            new Product(6, "Grapes", "🍇", 500));
+            new Product(6, "Grapes", "🍇", 500),
+            new Product(7, "Strawberries", "🍓", 450));
 
     @GetMapping("/products")
     List<Product> all() {
