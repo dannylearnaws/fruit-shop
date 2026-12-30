@@ -39,6 +39,10 @@ spec:
             - { name: http, containerPort: 8080 }
           env:
             - { name: CLUSTER, value: {{ $.Values.cluster | quote }} }
+          {{- if and $s.database (eq $.Values.size "big") }}
+            # our small database has only about 80 lines for all clusters together
+            - { name: SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE, value: "1" }
+          {{- end }}
           {{- if $s.database }}
           envFrom:
             - secretRef: { name: database }
