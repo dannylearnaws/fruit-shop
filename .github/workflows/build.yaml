@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths: ["services/**"]      # only if the Java code has changed
+  workflow_dispatch:            # or a person clicks on a button
 
 permissions:
   id-token: write               # the ticket for AWS
