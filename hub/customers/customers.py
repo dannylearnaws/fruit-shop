@@ -35,7 +35,7 @@ class Numbers(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         with lock:
             text = "".join(f'{name}{{result="{r}"}} {v}\n' for (name, r), v in sorted(count.items()))
-        self.send_response(200); self.end_headers(); self.wfile.write(text.encode())
+        self.send_response(200); self.send_header("Content-Type", "text/plain; version=0.0.4"); self.end_headers(); self.wfile.write(text.encode())
     def log_message(self, *a): pass
 
 for name in ("customers_requests_total", "customers_orders_total"):

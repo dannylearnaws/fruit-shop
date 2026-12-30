@@ -315,8 +315,64 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sort_by_label(count by (cluster) (up{job=\"shop\"} == 1) or (label_replace(vector(0), \"cluster\", \"shop-1\", \"\", \"\") or label_replace(vector(0), \"cluster\", \"shop-2\", \"\", \"\") or label_replace(vector(0), \"cluster\", \"shop-3\", \"\", \"\") or label_replace(vector(0), \"cluster\", \"shop-4\", \"\", \"\") or label_replace(vector(0), \"cluster\", \"shop-5\", \"\", \"\") or label_replace(vector(0), \"cluster\", \"shop-6\", \"\", \"\") or label_replace(vector(0), \"cluster\", \"shop-7\", \"\", \"\") or label_replace(vector(0), \"cluster\", \"shop-8\", \"\", \"\") or label_replace(vector(0), \"cluster\", \"shop-9\", \"\", \"\")), \"cluster\")",
-     "legendFormat": "{{cluster}}",
+     "expr": "count(up{job=\"shop\", cluster=\"shop-1\"} == 1) or vector(0)",
+     "legendFormat": "shop-1",
+     "instant": true,
+     "range": false
+    },
+    {
+     "refId": "B",
+     "expr": "count(up{job=\"shop\", cluster=\"shop-2\"} == 1) or vector(0)",
+     "legendFormat": "shop-2",
+     "instant": true,
+     "range": false
+    },
+    {
+     "refId": "C",
+     "expr": "count(up{job=\"shop\", cluster=\"shop-3\"} == 1) or vector(0)",
+     "legendFormat": "shop-3",
+     "instant": true,
+     "range": false
+    },
+    {
+     "refId": "D",
+     "expr": "count(up{job=\"shop\", cluster=\"shop-4\"} == 1) or vector(0)",
+     "legendFormat": "shop-4",
+     "instant": true,
+     "range": false
+    },
+    {
+     "refId": "E",
+     "expr": "count(up{job=\"shop\", cluster=\"shop-5\"} == 1) or vector(0)",
+     "legendFormat": "shop-5",
+     "instant": true,
+     "range": false
+    },
+    {
+     "refId": "F",
+     "expr": "count(up{job=\"shop\", cluster=\"shop-6\"} == 1) or vector(0)",
+     "legendFormat": "shop-6",
+     "instant": true,
+     "range": false
+    },
+    {
+     "refId": "G",
+     "expr": "count(up{job=\"shop\", cluster=\"shop-7\"} == 1) or vector(0)",
+     "legendFormat": "shop-7",
+     "instant": true,
+     "range": false
+    },
+    {
+     "refId": "H",
+     "expr": "count(up{job=\"shop\", cluster=\"shop-8\"} == 1) or vector(0)",
+     "legendFormat": "shop-8",
+     "instant": true,
+     "range": false
+    },
+    {
+     "refId": "I",
+     "expr": "count(up{job=\"shop\", cluster=\"shop-9\"} == 1) or vector(0)",
+     "legendFormat": "shop-9",
      "instant": true,
      "range": false
     }

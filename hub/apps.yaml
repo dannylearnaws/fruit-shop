@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       name: "{{.name}}"
-      labels: { group: "{{.metadata.labels.group}}" }
+      labels: { kind: shop, group: "{{.metadata.labels.group}}" }
     spec:
       project: default
       source:
@@ -54,6 +54,7 @@ spec:
   template:
     metadata:
       name: "door-{{.name}}"
+      labels: { kind: door }
     spec:
       project: default
       source:

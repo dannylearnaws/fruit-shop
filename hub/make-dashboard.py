@@ -16,13 +16,13 @@ def panel(kind, title, x, y, w, h, *queries, unit="short", opts=None, color=None
 big = {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background", "graphMode": "none", "textMode": "value_and_name", "justifyMode": "center"}
 one = dict(big, textMode="value")
 up = 'up{job="shop"} == 1'
-names = " or ".join(f'label_replace(vector(0), "cluster", "shop-{i}", "", "")' for i in range(1, 10))
 panel("stat", "Clusters with a working shop", 0, 0, 5, 5, (f'count(count by (cluster) ({up})) or vector(0)', ""), opts=one, steps=[(None, "red"), (7, "orange"), (9, "green")])
 panel("stat", "Pods of the shop", 5, 0, 5, 5, (f'count({up}) or vector(0)', ""), opts=one, steps=[(None, "red"), (80, "orange"), (100, "green")])
 panel("stat", "Questions per second", 10, 0, 5, 5, ('sum(rate(customers_requests_total[30s]))', ""), opts=one, steps=[(None, "blue")])
 panel("stat", "Orders", 15, 0, 4, 5, ('sum(customers_orders_total{result="good"})', ""), opts=one, steps=[(None, "purple")])
 panel("stat", "Errors in the last 5 minutes", 19, 0, 5, 5, ('round(sum(increase(customers_requests_total{result="bad"}[5m])))', ""), opts=one, steps=[(None, "green"), (1, "orange"), (100, "red")])
-panel("stat", "Working pods in every cluster", 0, 5, 24, 6, (f'sort_by_label(count by (cluster) ({up}) or ({names}), "cluster")', "{{cluster}}"), opts=big, steps=[(None, "red"), (1, "orange"), (10, "green")])
+panel("stat", "Working pods in every cluster", 0, 5, 24, 6, *[(f'count(up{{job="shop", cluster="shop-{i}"}} == 1) or vector(0)', f"shop-{i}") for i in range(1, 10)],
+      opts=big, steps=[(None, "red"), (1, "orange"), (10, "green")])
 panel("timeseries", "Working pods, by cluster", 0, 11, 12, 9, (f'count by (cluster) ({up})', "{{cluster}}"))
 panel("timeseries", "Who answers the customers? (answers per second)", 12, 11, 12, 9, ('sum by (cluster) (rate(http_server_requests_seconds_count{service="web", uri=~"/api.*"}[30s]))', "{{cluster}}"))
 panel("timeseries", "Good and bad answers per second", 0, 20, 12, 8, ('sum by (result) (rate(customers_requests_total[30s]))', "{{result}}"),
