@@ -6,19 +6,25 @@ door: ""              # the target group of the big load balancer
 watcher: ""           # the address of Prometheus in the control cluster
 size: small           # small = 10 pods, big = 12 pods and an autoscaler
 
+# turn: small clusters have little room, so their services are renewed one after the other
 services:
   web:
+    turn: 5
     pods: { small: 2, big: 3 }
     grow: true
     waitFor: [products, cart, orders, payment]   # the front page opens last
   products:
+    turn: 1
     pods: { small: 2, big: 3 }
     grow: true
   cart:
+    turn: 3
     pods: { small: 2, big: 2 }
     database: true
   orders:
+    turn: 4
     pods: { small: 2, big: 2 }
     database: true
   payment:
+    turn: 2
     pods: { small: 2, big: 2 }

@@ -4,6 +4,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ $name }}
+  {{- if eq $.Values.size "small" }}
+  annotations: { argocd.argoproj.io/sync-wave: "{{ $s.turn }}" }
+  {{- end }}
 spec:
   {{- if not (and $s.grow (eq $.Values.size "big")) }}
   replicas: {{ index $s.pods $.Values.size }}
