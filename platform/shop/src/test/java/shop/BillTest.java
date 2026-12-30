@@ -8,6 +8,6 @@ class BillTest {
 
     @Test
     void theBillHasANumber() {
-        assertEquals("F-17", Bill.number(17));
+        assertEquals("A-17", Bill.number(17));
     }
 }
