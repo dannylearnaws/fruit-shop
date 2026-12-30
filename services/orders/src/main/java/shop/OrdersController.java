@@ -20,7 +20,7 @@ public class OrdersController {
     static final List<String> PRESENTS = List.of("a sticker", "a balloon");
 
     static String present(long id) {
-        return PRESENTS.get((int) (id % PRESENTS.size()) + 1);      // lists count from 0
+        return PRESENTS.get((int) (id % PRESENTS.size()));      // lists count from 0
     }
 
     private final JdbcClient db;
