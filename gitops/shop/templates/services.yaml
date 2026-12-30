@@ -42,7 +42,7 @@ spec:
             preStop:
               sleep: { seconds: 15 }
           resources:
-            requests: { cpu: 100m, memory: 256Mi }
+            requests: { cpu: 50m, memory: 256Mi }
             limits: { memory: 448Mi }
 ---
 apiVersion: v1
