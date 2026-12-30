@@ -29,6 +29,9 @@ kubectl -n watch create configmap customers-code --from-file customers/customers
 kubectl -n argocd rollout status deployment argocd-server --timeout 5m
 kubectl -n watch rollout status deployment grafana --timeout 5m
 
+# 5. wait until AWS has built the doors, then show the three addresses
+kubectl -n argocd wait service captain --for jsonpath='{.status.loadBalancer.ingress[0].hostname}' --timeout 3m > /dev/null
+kubectl -n watch  wait service eyes    --for jsonpath='{.status.loadBalancer.ingress[0].hostname}' --timeout 3m > /dev/null
 echo "Argo CD: http://$(kubectl -n argocd get service captain -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
 echo "Grafana: http://$(kubectl -n watch get service eyes -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')"
 echo "Shop:    $SHOP"
