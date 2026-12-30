@@ -19,6 +19,10 @@ public class OrdersController {
     // every customer gets a little present
     static final List<String> PRESENTS = List.of("a sticker", "a balloon");
 
+    static String present(long id) {
+        return PRESENTS.get((int) (id % PRESENTS.size()));      // lists count from 0
+    }
+
     private final JdbcClient db;
     private final RestClient http;
     @Value("${shop.cart}") String cart;
@@ -52,8 +56,7 @@ public class OrdersController {
 
         // 4. the cart is empty again
         http.delete().uri(cart + "/cart/{who}", customer).retrieve().toBodilessEntity();
-        String present = PRESENTS.get((int) (id % 2) + 1);
-        return new Order(id, amount, receipt.number() + ", and " + present);
+        return new Order(id, amount, receipt.number() + ", and " + present(id));
     }
 
     @GetMapping("/orders/count")

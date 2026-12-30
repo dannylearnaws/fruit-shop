@@ -69,8 +69,9 @@ resource "aws_eks_addon" "dns" {
   addon_name                  = "coredns"
   resolve_conflicts_on_create = "OVERWRITE"
   configuration_values = jsonencode({
-    computeType = "Fargate"
-    resources   = { requests = { cpu = "100m", memory = "70Mi" }, limits = { memory = "170Mi" } }
+    computeType  = "Fargate"
+    replicaCount = 1 # every pod costs a place, and we have only 48
+    resources    = { requests = { cpu = "100m", memory = "70Mi" }, limits = { memory = "170Mi" } }
   })
   depends_on = [aws_eks_fargate_profile.all_pods]
 }
