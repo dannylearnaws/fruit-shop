@@ -1,0 +1,89 @@
+# One list for all clusters. Argo CD makes one shop for every cluster
+# that has the label shop=yes.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: shop
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - clusters:
+        selector:
+          matchLabels: { shop: "yes" }
+  template:
+    metadata:
+      name: "{{.name}}"
+      labels: { group: "{{.metadata.labels.group}}" }
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/dannylearnaws/fruit-shop
+        targetRevision: main
+        path: gitops/shop
+        helm:
+          releaseName: shop
+          valueFiles: ["../{{.metadata.labels.group}}.yaml"]
+          parameters:
+            - { name: cluster, value: "{{.name}}" }
+            - { name: size, value: "{{.metadata.labels.size}}" }
+            - { name: registry, value: "{{.metadata.annotations.registry}}" }
+            - { name: door, value: "{{.metadata.annotations.door}}" }
+            - { name: watcher, value: "{{.metadata.annotations.watcher}}" }
+      destination:
+        server: "{{.server}}"
+        namespace: shop
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        retry: { limit: 20, backoff: { duration: 10s, maxDuration: 30s } }
+---
+# The controller that brings our pods to the big load balancer
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: doors
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - clusters:
+        selector:
+          matchLabels: { shop: "yes" }
+  template:
+    metadata:
+      name: "door-{{.name}}"
+    spec:
+      project: default
+      source:
+        repoURL: https://aws.github.io/eks-charts
+        chart: aws-load-balancer-controller
+        targetRevision: 3.8.0
+        helm:
+          releaseName: door
+          valuesObject:
+            clusterName: "{{.name}}"
+            region: eu-north-1
+            vpcId: "{{.metadata.annotations.network}}"
+            replicaCount: 1
+            enableServiceMutatorWebhook: false
+            serviceAccount:
+              name: door
+              annotations:
+                eks.amazonaws.com/role-arn: "{{.metadata.annotations.doorRole}}"
+      destination:
+        server: "{{.server}}"
+        namespace: kube-system
+      ignoreDifferences:
+        - { group: "", kind: Secret, jsonPointers: [/data] }
+        - group: admissionregistration.k8s.io
+          kind: ValidatingWebhookConfiguration
+          jqPathExpressions: [".webhooks[].clientConfig.caBundle"]
+        - group: admissionregistration.k8s.io
+          kind: MutatingWebhookConfiguration
+          jqPathExpressions: [".webhooks[].clientConfig.caBundle"]
+      syncPolicy:
+        automated: { selfHeal: true }
+        syncOptions: [ServerSideApply=true, RespectIgnoreDifferences=true]
+        retry: { limit: 20, backoff: { duration: 10s, maxDuration: 30s } }

@@ -1,0 +1,23 @@
+# These values are the same everywhere.
+version: "1"          # which images? Changed by our pipeline
+cluster: at-home      # Argo CD fills in the next four, for every cluster
+registry: ""
+door: ""              # the target group of the big load balancer
+watcher: ""           # the address of Prometheus in the control cluster
+size: small           # small = 10 pods, big = 12 pods and an autoscaler
+
+services:
+  web:
+    pods: { small: 2, big: 3 }
+    grow: true
+  products:
+    pods: { small: 2, big: 3 }
+    grow: true
+  cart:
+    pods: { small: 2, big: 2 }
+    database: true
+  orders:
+    pods: { small: 2, big: 2 }
+    database: true
+  payment:
+    pods: { small: 2, big: 2 }

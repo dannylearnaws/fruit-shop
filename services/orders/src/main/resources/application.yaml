@@ -1,0 +1,47 @@
+server:
+  port: 8080
+  shutdown: graceful
+
+spring:
+  application:
+    name: orders
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  http:
+    clients:
+      connect-timeout: 2s
+      read-timeout: 4s
+
+  # the address and the password come from Kubernetes
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/shop}
+    username: ${DB_USER:shop}
+    password: ${DB_PASSWORD:shop}
+    hikari:
+      maximum-pool-size: 2
+      minimum-idle: 1
+      connection-timeout: 5000
+      initialization-fail-timeout: -1
+  sql:
+    init:
+      mode: ${DB_INIT:always}
+      continue-on-error: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+shop:
+  cart: http://cart:8080
+  products: http://products:8080
+  payment: http://payment:8080

@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customers
+  namespace: watch
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: customers }
+  template:
+    metadata:
+      labels: { app: customers }
+    spec:
+      containers:
+        - name: customers
+          image: python:3.14-alpine
+          command: [python, -u, /code/customers.py]
+          env:
+            - { name: PEOPLE, value: "10" }
+          envFrom:
+            - configMapRef: { name: shop-address }
+          ports:
+            - { name: numbers, containerPort: 9000 }
+          volumeMounts:
+            - { name: code, mountPath: /code }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+      volumes:
+        - name: code
+          configMap: { name: customers-code }

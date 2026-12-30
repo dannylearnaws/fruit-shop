@@ -1,0 +1,15 @@
+{{- if .Values.door }}
+# Brings the pods of "web" to the one big door: the load balancer.
+# All nine clusters use the same target group.
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: web
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  targetGroupARN: {{ .Values.door }}
+  targetType: ip
+  multiClusterTargetGroup: true
+  serviceRef: { name: web, port: 8080 }
+{{- end }}

@@ -1,0 +1,84 @@
+{{- if .Values.watcher }}
+# A small Prometheus. It asks every pod of the shop for its numbers,
+# and sends them to the control cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: reporter
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 5s
+      external_labels:
+        cluster: {{ .Values.cluster }}
+    scrape_configs:
+      - job_name: shop
+        metrics_path: /actuator/prometheus
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: { names: [shop] }
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: http
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: service
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: up|http_server_requests_seconds_(count|sum|bucket)|process_uptime_seconds|jvm_memory_used_bytes|process_cpu_usage
+            action: keep
+    remote_write:
+      - url: http://{{ .Values.watcher }}/api/v1/write
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: reporter
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: reporter
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: reporter
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: reporter }
+subjects:
+  - { kind: ServiceAccount, name: reporter, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: reporter }
+  template:
+    metadata:
+      labels: { app: reporter }
+      annotations:
+        config: {{ printf "%s %s" .Values.cluster .Values.watcher | sha256sum }}
+    spec:
+      serviceAccountName: reporter
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.17.0
+          args: [--agent, --config.file=/etc/prometheus/prometheus.yml, --storage.agent.path=/tmp/agent]
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 384Mi }
+      volumes:
+        - name: config
+          configMap: { name: reporter }
+{{- end }}

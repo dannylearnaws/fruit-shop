@@ -1,0 +1,13 @@
+# settings for the Helm chart argo-cd
+configs:
+  params:
+    server.insecure: true            # no https in our practice lab
+  cm:
+    timeout.reconciliation: 30s      # look at GitHub every 30 seconds
+    users.anonymous.enabled: true    # everybody may look, nobody may change
+  rbac:
+    policy.default: role:readonly
+dex: { enabled: false }
+notifications: { enabled: false }
+controller:
+  resources: { requests: { cpu: 200m, memory: 700Mi } }

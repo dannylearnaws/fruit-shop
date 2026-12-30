@@ -1,0 +1,83 @@
+{{- range $name, $s := .Values.services }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  {{- if not (and $s.grow (eq $.Values.size "big")) }}
+  replicas: {{ index $s.pods $.Values.size }}
+  {{- end }}
+  selector:
+    matchLabels: { app: {{ $name }} }
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels: { app: {{ $name }} }
+    spec:
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: {{ $name }}
+          image: "{{ $.Values.registry }}{{ $name }}:{{ $.Values.version }}"
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: CLUSTER, value: {{ $.Values.cluster | quote }} }
+          {{- if $s.database }}
+          envFrom:
+            - secretRef: { name: database }
+          {{- end }}
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 3
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep: { seconds: 15 }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 448Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector: { app: {{ $name }} }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: {{ $name }} }
+{{- if and $s.grow (eq $.Values.size "big") }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $name }} }
+  minReplicas: {{ index $s.pods $.Values.size }}
+  maxReplicas: 6
+  behavior:
+    scaleDown: { stabilizationWindowSeconds: 120 }
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 100 }
+{{- end }}
+{{- end }}

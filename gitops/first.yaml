@@ -1,0 +1,2 @@
+# The first cluster gets every new version first.
+version: "1"
