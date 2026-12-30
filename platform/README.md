@@ -18,3 +18,5 @@ One shop, three stages, built with CloudFormation.
 A push changes dev first, then staging. Production waits until a person says yes.
 
 This is a practice project. **It costs money while it is running.** Delete it at the end: see the workbook.
+
+Every push to this folder starts the pipeline: test, dev, staging, plan, production.
