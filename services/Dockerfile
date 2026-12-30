@@ -1,4 +1,4 @@
-# One Dockerfile for all five programs. SERVICE says which one.
+# One recipe for all five programs. SERVICE says which one.
 FROM eclipse-temurin:25-jre
 ARG SERVICE
 ARG VERSION=0
