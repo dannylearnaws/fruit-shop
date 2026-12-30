@@ -1,0 +1,51 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The database. In production, it has a twin in another zone.
+
+Parameters:
+  Stage: { Type: String }
+  Class: { Type: String }
+  Twin:  { Type: String, AllowedValues: ["true", "false"] }
+  Lock:  { Type: String, AllowedValues: ["true", "false"] }
+  RestoreFrom: { Type: String }
+  Subnets: { Type: "List<AWS::EC2::Subnet::Id>" }
+  Group:   { Type: AWS::EC2::SecurityGroup::Id }
+
+Conditions:
+  Fresh: !Equals [!Ref RestoreFrom, ""]       # a new, empty database?
+
+Resources:
+
+  Streets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: The private streets
+      SubnetIds: !Ref Subnets
+
+  Orders:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot                  # delete the stack: keep a copy
+    UpdateReplacePolicy: Snapshot             # replace the database: keep a copy
+    Properties:
+      Engine: postgres
+      EngineVersion: "18"
+      DBInstanceClass: !Ref Class
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: !Ref Twin                      # the twin
+      DeletionProtection: !Ref Lock           # the lock
+      BackupRetentionPeriod: 1
+      CopyTagsToSnapshot: true
+      DBSubnetGroupName: !Ref Streets
+      VPCSecurityGroups: [!Ref Group]
+      PubliclyAccessible: false
+      ManageMasterUserPassword: true          # AWS invents the password, nobody sees it
+      # fresh: empty, with a user. After an accident: from a snapshot.
+      DBName: !If [Fresh, shop, !Ref "AWS::NoValue"]
+      MasterUsername: !If [Fresh, shop, !Ref "AWS::NoValue"]
+      DBSnapshotIdentifier: !If [Fresh, !Ref "AWS::NoValue", !Ref RestoreFrom]
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}" }]
+
+Outputs:
+  Address: { Value: !GetAtt Orders.Endpoint.Address }
+  Secret:  { Value: !GetAtt Orders.MasterUserSecret.SecretArn }

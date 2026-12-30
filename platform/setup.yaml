@@ -1,0 +1,158 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::LanguageExtensions        # so that we can use a loop
+Description: Lena's platform, the first stack. An administrator starts it once, by hand.
+
+Parameters:
+  Repo:
+    Type: CommaDelimitedList
+    Description: Only this GitHub repository gets a ticket. Its name, and the same with the numbers of GitHub.
+
+Mappings:
+  # Who are you on GitHub, and what may you do here?
+  Robots:
+    dev:        { Environment: dev,        Stack: fruit-dev }
+    staging:    { Environment: staging,    Stack: fruit-staging }
+    plan:       { Environment: plan,       Stack: fruit-production }
+    production: { Environment: production, Stack: fruit-production }
+
+Resources:
+
+  # The storehouse: the program and the templates of every version
+  Store:
+    Type: AWS::S3::Bucket
+    Properties:
+      VersioningConfiguration: { Status: Enabled }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # AWS now believes the tickets of GitHub. No password anywhere.
+  GitHub:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # Four robots, one loop. Each one may only touch its own stack.
+  Fn::ForEach::Robots:
+    - Robot
+    - [dev, staging, plan, production]
+    - Robot${Robot}:
+        Type: AWS::IAM::Role
+        Properties:
+          RoleName: !Sub fruit-robot-${Robot}
+          AssumeRolePolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Principal: { Federated: !Ref GitHub }
+                Action: sts:AssumeRoleWithWebIdentity
+                Condition:
+                  StringEquals:
+                    token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                    token.actions.githubusercontent.com:sub:
+                      - !Sub
+                        - repo:${Name}:environment:${Environment}
+                        - Name: !Select [0, !Ref Repo]
+                          Environment: !FindInMap [Robots, !Ref Robot, Environment]
+                      - !Sub
+                        - repo:${Name}:environment:${Environment}
+                        - Name: !Select [1, !Ref Repo]
+                          Environment: !FindInMap [Robots, !Ref Robot, Environment]
+          Policies:
+            - PolicyName: work
+              PolicyDocument:
+                Version: "2012-10-17"
+                Statement:
+                  - Effect: Allow
+                    Action: [s3:GetObject, s3:PutObject]
+                    Resource: !Sub ${Store.Arn}/*
+                  - Effect: Allow
+                    Action: [s3:ListBucket, s3:GetBucketLocation]
+                    Resource: !GetAtt Store.Arn
+                  # the robot asks CloudFormation, and only the builder may build
+                  - Effect: Allow
+                    Action: iam:PassRole
+                    Resource: !GetAtt Builder.Arn
+                  - Effect: Allow
+                    Action:
+                      - cloudformation:CreateChangeSet
+                      - cloudformation:DeleteChangeSet
+                      - cloudformation:Describe*
+                      - cloudformation:List*
+                      - cloudformation:GetTemplate*
+                    Resource: !Sub
+                      - arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${Stack}*
+                      - Stack: !FindInMap [Robots, !Ref Robot, Stack]
+                  - Effect: Allow
+                    Action: [cloudformation:ValidateTemplate, cloudformation:DescribeStacks, cloudwatch:DescribeAlarms]
+                    Resource: "*"
+
+  # Do it! The robot "plan" does not get this one.
+  Fn::ForEach::Doers:
+    - Doer
+    - [dev, staging, production]
+    - May${Doer}:
+        Type: AWS::IAM::RolePolicy
+        Properties:
+          RoleName:
+            Ref: { "Fn::Sub": "Robot${Doer}" }
+          PolicyName: do-it
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: cloudformation:ExecuteChangeSet
+                Resource: !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fruit-${Doer}*
+
+  # The builder: CloudFormation puts on this hat when it builds
+  Builder:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: fruit-builder
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudformation.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: build
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ec2:*
+                  - elasticloadbalancing:*
+                  - autoscaling:*
+                  - rds:*
+                  - secretsmanager:*
+                  - kms:DescribeKey
+                  - kms:CreateGrant
+                  - logs:*
+                  - cloudwatch:*
+                  - ssm:GetParameters
+                Resource: "*"
+              - Effect: Allow
+                Action: cloudformation:*
+                Resource: !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/fruit-*
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub ${Store.Arn}/*
+              - Effect: Allow                   # roles, but only for our servers
+                Action: iam:*
+                Resource:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/fruit-server-*
+                  - !Sub arn:aws:iam::${AWS::AccountId}:instance-profile/fruit-server-*
+              - Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: "*"
+
+Outputs:
+  Store:
+    Value: !Ref Store
+  Builder:
+    Value: !GetAtt Builder.Arn

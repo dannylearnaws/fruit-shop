@@ -1,0 +1,234 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The network. Three zones, a public and a private street in each one.
+
+Parameters:
+  Stage: { Type: String }
+  Net:   { Type: String, Description: "The first two numbers, for example 10.10" }
+  Exits: { Type: String, AllowedValues: [one, three] }
+
+Conditions:
+  ThreeExits: !Equals [!Ref Exits, three]
+
+Resources:
+
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Sub ${Net}.0.0/16
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}" }]
+
+  Internet:
+    Type: AWS::EC2::InternetGateway
+
+  InternetToVpc:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Vpc, InternetGatewayId: !Ref Internet }
+
+  # ---------- the public streets: only the door lives here ----------
+
+  PublicA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: !Sub ${Net}.1.0/24
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-public-a" }]
+
+  PublicB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      CidrBlock: !Sub ${Net}.2.0/24
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-public-b" }]
+
+  PublicC:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [2, !GetAZs ""]
+      CidrBlock: !Sub ${Net}.3.0/24
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-public-c" }]
+
+  PublicRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Vpc }
+
+  ToTheInternet:
+    Type: AWS::EC2::Route
+    DependsOn: InternetToVpc
+    Properties:
+      RouteTableId: !Ref PublicRoutes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Internet
+
+  PublicARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicA, RouteTableId: !Ref PublicRoutes }
+
+  PublicBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicB, RouteTableId: !Ref PublicRoutes }
+
+  PublicCRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicC, RouteTableId: !Ref PublicRoutes }
+
+  # ---------- the private streets: servers and databases ----------
+
+  PrivateA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      CidrBlock: !Sub ${Net}.11.0/24
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-private-a" }]
+
+  PrivateB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      CidrBlock: !Sub ${Net}.12.0/24
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-private-b" }]
+
+  PrivateC:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [2, !GetAZs ""]
+      CidrBlock: !Sub ${Net}.13.0/24
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-private-c" }]
+
+  # ---------- the exits: out is allowed, in is not ----------
+
+  AddressA:
+    Type: AWS::EC2::EIP
+    DependsOn: InternetToVpc
+    Properties: { Domain: vpc }
+
+  ExitA:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      SubnetId: !Ref PublicA
+      AllocationId: !GetAtt AddressA.AllocationId
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-exit-a" }]
+
+  AddressB:
+    Type: AWS::EC2::EIP
+    Condition: ThreeExits
+    DependsOn: InternetToVpc
+    Properties: { Domain: vpc }
+
+  ExitB:
+    Type: AWS::EC2::NatGateway
+    Condition: ThreeExits
+    Properties:
+      SubnetId: !Ref PublicB
+      AllocationId: !GetAtt AddressB.AllocationId
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-exit-b" }]
+
+  AddressC:
+    Type: AWS::EC2::EIP
+    Condition: ThreeExits
+    DependsOn: InternetToVpc
+    Properties: { Domain: vpc }
+
+  ExitC:
+    Type: AWS::EC2::NatGateway
+    Condition: ThreeExits
+    Properties:
+      SubnetId: !Ref PublicC
+      AllocationId: !GetAtt AddressC.AllocationId
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-exit-c" }]
+
+  PrivateATable:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Vpc }
+
+  PrivateARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateA, RouteTableId: !Ref PrivateATable }
+
+  PrivateAOut:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateATable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref ExitA
+
+  PrivateBTable:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Vpc }
+
+  PrivateBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateB, RouteTableId: !Ref PrivateBTable }
+
+  PrivateBOut:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateBTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !If [ThreeExits, !Ref ExitB, !Ref ExitA]
+
+  PrivateCTable:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Vpc }
+
+  PrivateCRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateC, RouteTableId: !Ref PrivateCTable }
+
+  PrivateCOut:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateCTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !If [ThreeExits, !Ref ExitC, !Ref ExitA]
+
+  # a free tunnel to the storehouse (S3)
+  Tunnel:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.s3
+      RouteTableIds: [!Ref PrivateATable, !Ref PrivateBTable, !Ref PrivateCTable]
+
+  # ---------- three firewalls, one behind the other ----------
+
+  DoorGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Everybody may knock at the door
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: customers }
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-door" }]
+
+  ServerGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Only the door may talk to the servers
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourceSecurityGroupId: !Ref DoorGroup, Description: the door }
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-servers" }]
+
+  DatabaseGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Only the servers may talk to the database
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref ServerGroup, Description: the servers }
+      Tags: [{ Key: Name, Value: !Sub "fruit-${Stage}-database" }]
+
+Outputs:
+  Vpc:            { Value: !Ref Vpc }
+  PublicSubnets:  { Value: !Join [",", [!Ref PublicA, !Ref PublicB, !Ref PublicC]] }
+  PrivateSubnets: { Value: !Join [",", [!Ref PrivateA, !Ref PrivateB, !Ref PrivateC]] }
+  DoorGroup:      { Value: !Ref DoorGroup }
+  ServerGroup:    { Value: !Ref ServerGroup }
+  DatabaseGroup:  { Value: !Ref DatabaseGroup }

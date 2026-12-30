@@ -1,0 +1,81 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lena's platform. One template for dev, staging and production.
+
+Parameters:
+  Stage:
+    Type: String
+    AllowedValues: [dev, staging, production]
+  Version:
+    Type: String
+    Description: Which version of the shop?
+  Store:
+    Type: String
+    Description: The bucket with the programs
+  RestoreFrom:
+    Type: String
+    Default: ""
+    Description: Normally empty. After an accident, the name of a snapshot.
+
+# Here is the whole difference between the three stages
+Mappings:
+  Size:
+    dev:        { Net: "10.10", Servers: 1, Most: 3, Database: db.t4g.micro, Twin: "false", Exits: one,   Lock: "false" }
+    staging:    { Net: "10.20", Servers: 2, Most: 4, Database: db.t4g.micro, Twin: "false", Exits: one,   Lock: "false" }
+    production: { Net: "10.30", Servers: 3, Most: 6, Database: db.t4g.micro, Twin: "true",  Exits: three, Lock: "true" }
+
+Resources:
+
+  Network:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: network.yaml
+      Parameters:
+        Stage: !Ref Stage
+        Net: !FindInMap [Size, !Ref Stage, Net]
+        Exits: !FindInMap [Size, !Ref Stage, Exits]
+
+  Database:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: database.yaml
+      Parameters:
+        Stage: !Ref Stage
+        Class: !FindInMap [Size, !Ref Stage, Database]
+        Twin: !FindInMap [Size, !Ref Stage, Twin]
+        Lock: !FindInMap [Size, !Ref Stage, Lock]
+        RestoreFrom: !Ref RestoreFrom
+        Subnets: !GetAtt Network.Outputs.PrivateSubnets
+        Group: !GetAtt Network.Outputs.DatabaseGroup
+
+  Shop:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: shop.yaml
+      Parameters:
+        Stage: !Ref Stage
+        Version: !Ref Version
+        Store: !Ref Store
+        Servers: !FindInMap [Size, !Ref Stage, Servers]
+        Most: !FindInMap [Size, !Ref Stage, Most]
+        Vpc: !GetAtt Network.Outputs.Vpc
+        PublicSubnets: !GetAtt Network.Outputs.PublicSubnets
+        PrivateSubnets: !GetAtt Network.Outputs.PrivateSubnets
+        DoorGroup: !GetAtt Network.Outputs.DoorGroup
+        ServerGroup: !GetAtt Network.Outputs.ServerGroup
+        DatabaseAddress: !GetAtt Database.Outputs.Address
+        DatabaseSecret: !GetAtt Database.Outputs.Secret
+
+  Watch:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: watch.yaml
+      Parameters:
+        Stage: !Ref Stage
+        Servers: !FindInMap [Size, !Ref Stage, Servers]
+        Door: !GetAtt Shop.Outputs.DoorName
+        Target: !GetAtt Shop.Outputs.TargetName
+
+Outputs:
+  Address:
+    Description: Open this in your browser
+    Value: !GetAtt Shop.Outputs.Address

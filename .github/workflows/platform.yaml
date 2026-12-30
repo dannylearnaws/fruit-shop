@@ -1,0 +1,91 @@
+name: Platform
+
+on:
+  push:
+    branches: [main]
+    paths: ["platform/**"]
+
+permissions:
+  id-token: write               # the ticket for AWS
+  contents: read
+
+concurrency: platform           # one after the other, never two at the same time
+
+env:
+  AWS_REGION: eu-north-1
+  VERSION: ${{ github.run_number }}
+  ROBOT: arn:aws:iam::${{ secrets.AWS_ACCOUNT }}:role/fruit-robot
+
+defaults:
+  run:
+    working-directory: platform
+
+jobs:
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 25, cache: maven }
+      - name: Test the program, and build it once
+        run: mvn -B -q package
+        working-directory: platform/shop
+      - name: Check the templates
+        run: pipx run cfn-lint setup.yaml templates/*.yaml --ignore-checks W3002
+      - uses: actions/upload-artifact@v7
+        with: { name: shop, path: platform/shop/target/shop.jar }
+
+  dev:
+    needs: test
+    environment: dev
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: shop, path: platform }
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ env.ROBOT }}-dev", aws-region: eu-north-1 }
+      - name: Put the program into the storehouse
+        run: |
+          STORE=$(aws cloudformation describe-stacks --stack-name fruit-setup --query 'Stacks[0].Outputs[?OutputKey==`Store`].OutputValue' --output text)
+          aws s3 cp shop.jar s3://$STORE/programs/shop-$VERSION.jar --no-progress
+      - run: ./plan.sh dev $VERSION
+      - run: ./go.sh dev $VERSION
+      - run: ./try.sh dev $VERSION
+
+  staging:
+    needs: dev
+    environment: staging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ env.ROBOT }}-staging", aws-region: eu-north-1 }
+      - run: ./plan.sh staging $VERSION
+      - run: ./go.sh staging $VERSION
+      - run: ./try.sh staging $VERSION
+
+  plan:                         # only look, do not touch
+    needs: staging
+    environment: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ env.ROBOT }}-plan", aws-region: eu-north-1 }
+      - name: The plan for production
+        run: |
+          ./plan.sh production $VERSION | tee plan.txt
+          { echo '```'; cat plan.txt; echo '```'; } >> $GITHUB_STEP_SUMMARY
+
+  production:                   # GitHub waits here, until a person says yes
+    needs: plan
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ env.ROBOT }}-production", aws-region: eu-north-1 }
+      - run: ./go.sh production $VERSION
+      - run: ./try.sh production $VERSION

@@ -1,0 +1,25 @@
+name: Try
+on: { push: { branches: [try] } }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    services:
+      db: { image: "postgres:18", env: { POSTGRES_USER: shop, POSTGRES_PASSWORD: shop, POSTGRES_DB: shop }, ports: ["5432:5432"], options: "--health-cmd pg_isready --health-interval 3s" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 25, cache: maven }
+      - run: mvn -B -q package
+        working-directory: platform/shop
+      - run: |
+          ls -la platform/shop/target/*.jar
+          STAGE=production SERVER=ab12 ZONE=b VERSION=7 java -Xmx350m -jar platform/shop/target/shop.jar > log &
+          for i in $(seq 30); do curl -sf localhost:8080/health && break; sleep 1; done
+          for p in info fruits orders/count; do curl -s localhost:8080/api/$p; echo; done
+          for i in 1 2 3; do curl -s -X POST localhost:8080/api/buy/$i; echo; done
+          curl -s localhost:8080/api/orders/count; echo; curl -s localhost:8080/ | head -5; tail -5 log
+          npx -y playwright@latest install --with-deps chromium > /dev/null
+          npx playwright screenshot --viewport-size=1440,810 --wait-for-timeout 4000 http://localhost:8080/ p.png
+      - uses: actions/upload-artifact@v7
+        with: { name: p, path: p.png }
+      - run: pipx run cfn-lint platform/setup.yaml platform/templates/*.yaml --ignore-checks W3002
