@@ -10,6 +10,7 @@ services:
   web:
     pods: { small: 2, big: 3 }
     grow: true
+    waitFor: [products, cart, orders, payment]   # the front page opens last
   products:
     pods: { small: 2, big: 3 }
     grow: true

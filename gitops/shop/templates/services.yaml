@@ -17,6 +17,18 @@ spec:
       labels: { app: {{ $name }} }
     spec:
       terminationGracePeriodSeconds: 45
+      {{- with $s.waitFor }}
+      initContainers:
+        - name: wait
+          image: public.ecr.aws/docker/library/busybox:1.37
+          command: [sh, -c]
+          args:
+            - for S in {{ join " " . }}; do
+                until wget -qO- http://$S:8080/actuator/health/readiness; do sleep 1; done;
+              done
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+      {{- end }}
       containers:
         - name: {{ $name }}
           image: "{{ $.Values.registry }}{{ $name }}:{{ $.Values.version }}"
