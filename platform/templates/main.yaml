@@ -19,9 +19,13 @@ Parameters:
 # Here is the whole difference between the three stages
 Mappings:
   Size:
-    dev:        { Net: "10.10", Servers: 1, Most: 3, Database: db.t4g.micro, Twin: "false", Exits: one,   Lock: "false" }
+    dev:        { Net: "10.10", Servers: 1, Most: 3, Database: local,        Twin: "false", Exits: one,   Lock: "false" }
     staging:    { Net: "10.20", Servers: 2, Most: 4, Database: db.t4g.micro, Twin: "false", Exits: one,   Lock: "false" }
     production: { Net: "10.30", Servers: 3, Most: 6, Database: db.t4g.micro, Twin: "true",  Exits: three, Lock: "true" }
+
+Conditions:
+  # dev has only a small database, on its own server. That is cheaper.
+  BigDatabase: !Not [!Equals [!FindInMap [Size, !Ref Stage, Database], local]]
 
 Resources:
 
@@ -36,6 +40,7 @@ Resources:
 
   Database:
     Type: AWS::CloudFormation::Stack
+    Condition: BigDatabase
     Properties:
       TemplateURL: database.yaml
       Parameters:
@@ -62,8 +67,8 @@ Resources:
         PrivateSubnets: !GetAtt Network.Outputs.PrivateSubnets
         DoorGroup: !GetAtt Network.Outputs.DoorGroup
         ServerGroup: !GetAtt Network.Outputs.ServerGroup
-        DatabaseAddress: !GetAtt Database.Outputs.Address
-        DatabaseSecret: !GetAtt Database.Outputs.Secret
+        DatabaseAddress: !If [BigDatabase, !GetAtt Database.Outputs.Address, localhost]
+        DatabaseSecret: !If [BigDatabase, !GetAtt Database.Outputs.Secret, none]
 
   Watch:
     Type: AWS::CloudFormation::Stack

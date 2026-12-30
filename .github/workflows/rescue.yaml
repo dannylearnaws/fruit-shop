@@ -1,0 +1,50 @@
+name: Rescue
+
+# The short way for an accident: only production, and only what stands in stages/.
+# The program stays the same. Somebody still has to say yes.
+on: workflow_dispatch           # a person presses the button
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency: platform
+
+env:
+  ROBOT: arn:aws:iam::${{ secrets.AWS_ACCOUNT }}:role/fruit-robot
+
+defaults:
+  run:
+    working-directory: platform
+
+jobs:
+
+  plan:
+    environment: plan
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.now.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ env.ROBOT }}-plan", aws-region: eu-north-1 }
+      - name: Which version is in production now?
+        id: now
+        run: |
+          VERSION=$(aws cloudformation describe-stacks --stack-name fruit-production --query 'Stacks[0].Parameters[?ParameterKey==`Version`].ParameterValue' --output text)
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+      - name: The plan for production
+        run: |
+          ./plan.sh production ${{ steps.now.outputs.version }} | tee plan.txt
+          { echo '```'; cat plan.txt; echo '```'; } >> $GITHUB_STEP_SUMMARY
+
+  production:
+    needs: plan
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with: { role-to-assume: "${{ env.ROBOT }}-production", aws-region: eu-north-1 }
+      - run: ./go.sh production ${{ needs.plan.outputs.version }}
+      - run: ./try.sh production ${{ needs.plan.outputs.version }}

@@ -18,6 +18,9 @@ Parameters:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
 
+Conditions:
+  Small: !Equals [!Ref DatabaseAddress, localhost]      # dev: the database is on the server
+
 Resources:
 
   # ---------- the door ----------
@@ -121,11 +124,22 @@ Resources:
             DB_ADDRESS=${DatabaseAddress}
             END
 
+            # Only in dev: a small database, here on the server. A new server starts with an empty one.
+            if [ ${DatabaseAddress} = localhost ]; then
+              dnf install -y postgresql18-server
+              postgresql-setup --initdb
+              sed -i 's/ident$/scram-sha-256/' /var/lib/pgsql/data/pg_hba.conf
+              systemctl enable --now postgresql
+              sudo -u postgres psql -c "create role shop login password 'shop'" -c "create database shop owner shop"
+            fi
+
             # 3. Get the password at every start. It is never in a file.
             cat > /opt/shop/start.sh <<'END'
             #!/bin/bash
-            SECRET=$(aws secretsmanager get-secret-value --region ${AWS::Region} --secret-id '${DatabaseSecret}' --query SecretString --output text)
-            export DB_USER=$(jq -r .username <<< "$SECRET") DB_PASSWORD=$(jq -r .password <<< "$SECRET")
+            if [ $DB_ADDRESS != localhost ]; then
+              SECRET=$(aws secretsmanager get-secret-value --region ${AWS::Region} --secret-id '${DatabaseSecret}' --query SecretString --output text)
+              export DB_USER=$(jq -r .username <<< "$SECRET") DB_PASSWORD=$(jq -r .password <<< "$SECRET")
+            fi
             exec java -Xmx350m -jar /opt/shop/shop.jar
             END
             chmod +x /opt/shop/start.sh
@@ -180,7 +194,7 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - { Effect: Allow, Action: s3:GetObject, Resource: !Sub "arn:aws:s3:::${Store}/programs/*" }
-              - { Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref DatabaseSecret }
+              - !If [Small, !Ref "AWS::NoValue", { Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref DatabaseSecret }]
               - { Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams], Resource: !GetAtt Diary.Arn }
               - { Effect: Allow, Action: elasticloadbalancing:DescribeTargetHealth, Resource: "*" }
 

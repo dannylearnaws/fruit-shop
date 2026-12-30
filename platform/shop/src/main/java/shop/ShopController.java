@@ -19,8 +19,7 @@ public class ShopController {
             new Fruit(2, "Pears", "🍐", 400),
             new Fruit(3, "Bananas", "🍌", 200),
             new Fruit(4, "Cherries", "🍒", 600),
-            new Fruit(5, "Kiwis", "🥝", 350),
-            new Fruit(6, "Strawberries", "🍓", 500));
+            new Fruit(5, "Kiwis", "🥝", 350));
 
     // which stage, which server, which zone? The server tells us.
     @Value("${STAGE:laptop}") String stage;
