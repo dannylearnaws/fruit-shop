@@ -17,5 +17,5 @@ jobs:
           sed -i "s/^version: .*/$V/" gitops/all.yaml
           git config user.name "Robot"
           git config user.email "robot@users.noreply.github.com"
-          git commit -am "All clusters: $V"
+          git diff --quiet || git commit -am "All clusters: $V"
           git push

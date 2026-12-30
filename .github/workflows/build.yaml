@@ -49,6 +49,6 @@ jobs:
           sed -i "s/^version: .*/version: \"$VERSION\"/" gitops/first.yaml
           git config user.name "Robot"
           git config user.email "robot@users.noreply.github.com"
-          git commit -am "Version $VERSION for the first cluster"
+          git diff --quiet || git commit -am "Version $VERSION for the first cluster"
           git pull --rebase
           git push
