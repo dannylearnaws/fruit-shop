@@ -1,0 +1,197 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The shop. A door, and a team of servers behind it.
+
+Parameters:
+  Stage:   { Type: String }
+  Version: { Type: String }
+  Store:   { Type: String }
+  Servers: { Type: Number }
+  Most:    { Type: Number }
+  Vpc:            { Type: AWS::EC2::VPC::Id }
+  PublicSubnets:  { Type: "List<AWS::EC2::Subnet::Id>" }
+  PrivateSubnets: { Type: "List<AWS::EC2::Subnet::Id>" }
+  DoorGroup:      { Type: AWS::EC2::SecurityGroup::Id }
+  ServerGroup:    { Type: AWS::EC2::SecurityGroup::Id }
+  DatabaseAddress: { Type: String }
+  DatabaseSecret:  { Type: String }
+  Linux:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+
+  # ---------- the door ----------
+
+  Door:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub fruit-${Stage}
+      Subnets: !Ref PublicSubnets
+      SecurityGroups: [!Ref DoorGroup]
+
+  Bell:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Door
+      Port: 80
+      Protocol: HTTP
+      DefaultActions: [{ Type: forward, TargetGroupArn: !Ref Team }]
+
+  Team:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub fruit-${Stage}
+      VpcId: !Ref Vpc
+      Port: 8080
+      Protocol: HTTP
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 5
+      HealthCheckTimeoutSeconds: 3
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      TargetGroupAttributes:
+        - { Key: deregistration_delay.timeout_seconds, Value: "20" }
+
+  # ---------- the servers ----------
+
+  Machines:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    CreationPolicy:
+      ResourceSignal: { Count: !Ref Servers, Timeout: PT10M }
+    UpdatePolicy:
+      AutoScalingRollingUpdate:
+        MinInstancesInService: !Ref Servers   # first a new one, then an old one may go
+        MaxBatchSize: 1
+        WaitOnResourceSignals: true
+        PauseTime: PT6M                       # no signal after 6 minutes? Go back!
+        SuspendProcesses: [HealthCheck, ReplaceUnhealthy, AZRebalance, AlarmNotification, ScheduledActions]
+    Properties:
+      MinSize: !Ref Servers
+      MaxSize: !Ref Most
+      VPCZoneIdentifier: !Ref PrivateSubnets
+      TargetGroupARNs: [!Ref Team]
+      HealthCheckType: ELB                    # ask the door who is well
+      HealthCheckGracePeriod: 90
+      LaunchTemplate:
+        LaunchTemplateId: !Ref Recipe
+        Version: !GetAtt Recipe.LatestVersionNumber
+      Tags:
+        - { Key: Name, Value: !Sub "fruit-${Stage}", PropagateAtLaunch: true }
+
+  MoreWork:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref Machines
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        TargetValue: 60
+        PredefinedMetricSpecification: { PredefinedMetricType: ASGAverageCPUUtilization }
+
+  Recipe:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref Linux
+        InstanceType: t3.micro
+        IamInstanceProfile: { Arn: !GetAtt Badge.Arn }
+        SecurityGroupIds: [!Ref ServerGroup]
+        MetadataOptions: { HttpTokens: required }
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash -x
+            # Version ${Version}
+            tell() { /opt/aws/bin/cfn-signal -e $1 --region ${AWS::Region} --stack ${AWS::StackName} --resource Machines; }
+            trap 'tell 1' ERR
+
+            # 1. Java, the program, and the reporter for the logs
+            dnf install -y java-25-amazon-corretto-headless jq amazon-cloudwatch-agent
+            mkdir -p /opt/shop
+            aws s3 cp s3://${Store}/programs/shop-${Version}.jar /opt/shop/shop.jar
+
+            # 2. Who am I, and where?
+            TOKEN=$(curl -sX PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+            ask() { curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/$1; }
+            ID=$(ask instance-id)
+            ZONE=$(ask placement/availability-zone)
+            cat > /opt/shop/env <<END
+            STAGE=${Stage}
+            VERSION=${Version}
+            SERVER=$(echo $ID | tail -c 5)
+            ZONE=$(echo $ZONE | tail -c 2)
+            DB_ADDRESS=${DatabaseAddress}
+            END
+
+            # 3. Get the password at every start. It is never in a file.
+            cat > /opt/shop/start.sh <<'END'
+            #!/bin/bash
+            SECRET=$(aws secretsmanager get-secret-value --region ${AWS::Region} --secret-id '${DatabaseSecret}' --query SecretString --output text)
+            export DB_USER=$(jq -r .username <<< "$SECRET") DB_PASSWORD=$(jq -r .password <<< "$SECRET")
+            exec java -Xmx350m -jar /opt/shop/shop.jar
+            END
+            chmod +x /opt/shop/start.sh
+
+            # 4. Linux looks after the program: start it, and start it again
+            cat > /etc/systemd/system/shop.service <<END
+            [Service]
+            EnvironmentFile=/opt/shop/env
+            ExecStart=/opt/shop/start.sh
+            StandardOutput=append:/var/log/shop.log
+            StandardError=append:/var/log/shop.log
+            Restart=always
+            RestartSec=5
+            [Install]
+            WantedBy=multi-user.target
+            END
+
+            # 5. Send the diary to CloudWatch. The server may die, the diary stays.
+            cat > /opt/shop/logs.json <<END
+            { "logs": { "logs_collected": { "files": { "collect_list": [
+              { "file_path": "/var/log/shop.log", "log_group_name": "${Diary}", "log_stream_name": "{instance_id}" }
+            ] } } } }
+            END
+            /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/opt/shop/logs.json
+            systemctl enable --now shop
+
+            # 6. Ready? Only if the door can see us, too. Then tell CloudFormation.
+            trap - ERR
+            for i in $(seq 60); do curl -sf localhost:8080/health && break; sleep 3; done
+            aws elbv2 wait target-in-service --region ${AWS::Region} --target-group-arn ${Team} --targets Id=$ID
+            tell $?
+
+  # ---------- what a server may do ----------
+
+  Badge:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: !Sub fruit-server-${Stage}
+      Roles: [!Ref ServerRole]
+
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub fruit-server-${Stage}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: sts:AssumeRole }
+      Policies:
+        - PolicyName: only-what-it-needs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: s3:GetObject, Resource: !Sub "arn:aws:s3:::${Store}/programs/*" }
+              - { Effect: Allow, Action: secretsmanager:GetSecretValue, Resource: !Ref DatabaseSecret }
+              - { Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams], Resource: !GetAtt Diary.Arn }
+              - { Effect: Allow, Action: elasticloadbalancing:DescribeTargetHealth, Resource: "*" }
+
+  # the diary of all servers
+  Diary:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /fruit/${Stage}
+      RetentionInDays: 7
+
+Outputs:
+  Address:    { Value: !Sub "http://${Door.DNSName}" }
+  DoorName:   { Value: !GetAtt Door.LoadBalancerFullName }
+  TargetName: { Value: !GetAtt Team.TargetGroupFullName }
